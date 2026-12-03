@@ -72,55 +72,85 @@ Provide the result as a JSON object with two fields:
 
 Output exactly 4-6 lines of dialogue and a comprehensive vocabulary list.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction: systemInstructions,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            dialogue: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  speaker: { type: Type.STRING },
-                  text: { type: Type.STRING },
-                  translation: { type: Type.STRING },
-                  pronunciation: { type: Type.STRING },
-                  side: { type: Type.STRING, enum: ['left', 'right'] },
-                },
-                required: [
-                  'speaker',
-                  'text',
-                  'translation',
-                  'pronunciation',
-                  'side',
-                ],
+    const config = {
+      systemInstruction: systemInstructions,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          dialogue: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                speaker: { type: Type.STRING },
+                text: { type: Type.STRING },
+                translation: { type: Type.STRING },
+                pronunciation: { type: Type.STRING },
+                side: { type: Type.STRING, enum: ['left', 'right'] },
               },
-            },
-            vocabulary: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  word: { type: Type.STRING },
-                  translation: { type: Type.STRING },
-                  pronunciation: { type: Type.STRING },
-                },
-                required: ['word', 'translation', 'pronunciation'],
-              },
+              required: [
+                'speaker',
+                'text',
+                'translation',
+                'pronunciation',
+                'side',
+              ],
             },
           },
-          required: ['dialogue', 'vocabulary'],
+          vocabulary: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                word: { type: Type.STRING },
+                translation: { type: Type.STRING },
+                pronunciation: { type: Type.STRING },
+              },
+              required: ['word', 'translation', 'pronunciation'],
+            },
+          },
         },
+        required: ['dialogue', 'vocabulary'],
       },
-    });
+    };
+
+    const modelsToTry = [
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen',
+      'gemini-3.1-flash-lite',
+    ];
+
+    let responseText = '';
+    let lastError: unknown = null;
+
+    for (let i = 0; i < modelsToTry.length; i++) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelsToTry[i],
+          contents: prompt,
+          config,
+        });
+        responseText = response.text || '';
+        lastError = null;
+        break;
+      } catch (err: unknown) {
+        lastError = err;
+        const status = getUpstreamStatus(err);
+        const isTransient = status === 503 || status === 429 || status === 500;
+        if (!isTransient || i === modelsToTry.length - 1) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 450 * (i + 1)));
+      }
+    }
+
+    if (lastError) {
+      throw lastError;
+    }
 
     const rawData = JSON.parse(
-      response.text || '{"dialogue":[], "vocabulary":[]}'
+      responseText || '{"dialogue":[], "vocabulary":[]}'
     );
 
     const dialogue = (rawData.dialogue || []).map(
@@ -140,10 +170,59 @@ Output exactly 4-6 lines of dialogue and a comprehensive vocabulary list.`;
     return Response.json({ dialogue, vocabulary });
   } catch (error: unknown) {
     console.error('Failed to generate dialogue:', error);
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Errore durante la generazione del dialogo.';
-    return Response.json({ error: message }, { status: 500 });
+    const { status, message } = formatUpstreamError(error);
+    return Response.json({ error: message }, { status });
   }
 };
+
+function getUpstreamStatus(error: unknown): number {
+  if (typeof error === 'object' && error !== null) {
+    const maybeStatus = (error as { status?: unknown }).status;
+    if (typeof maybeStatus === 'number') return maybeStatus;
+    const msg = (error as { message?: unknown }).message;
+    if (typeof msg === 'string') {
+      try {
+        const parsed = JSON.parse(msg);
+        if (typeof parsed?.error?.code === 'number') return parsed.error.code;
+      } catch {
+        // ignore JSON parse failure
+      }
+      if (msg.includes('503') || msg.includes('UNAVAILABLE')) return 503;
+      if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) return 429;
+    }
+  }
+  return 500;
+}
+
+function formatUpstreamError(error: unknown): {
+  status: number;
+  message: string;
+} {
+  const status = getUpstreamStatus(error);
+  if (status === 503) {
+    return {
+      status: 503,
+      message:
+        'Il servizio AI è momentaneamente sovraccarico. Riprova tra qualche secondo.',
+    };
+  }
+  if (status === 429) {
+    return {
+      status: 429,
+      message:
+        'Limite di richieste raggiunto. Attendi qualche istante o verifica la quota della tua API Key.',
+    };
+  }
+  if (status === 400 || status === 401 || status === 403) {
+    return {
+      status,
+      message:
+        'API Key non valida o non autorizzata. Verifica GEMINI_API_KEY nelle impostazioni.',
+    };
+  }
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : 'Errore durante la generazione del dialogo.';
+  return { status: 500, message: rawMessage };
+}
