@@ -19,8 +19,7 @@ import {
   XCircle,
   HelpCircle,
   Settings,
-  X,
-  ShieldCheck
+  X
 } from 'lucide-react';
 import { cn } from './lib/utils';
 import { 
@@ -40,10 +39,10 @@ export default function App() {
   const [mode, setMode] = useState<DisplayMode>('chat');
   const [isGenerating, setIsGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   
   // AI Settings
   const [showSettings, setShowSettings] = useState(false);
-  const [aiApiKey, setAiApiKey] = useState(localStorage.getItem('AI_API_KEY') || '');
   const [aiInstructions, setAiInstructions] = useState(localStorage.getItem('AI_INSTRUCTIONS') || 'Generate a professional and helpful dialogue.');
   
   // Quiz states
@@ -76,9 +75,9 @@ export default function App() {
   const handleGenerate = async () => {
     if (!topic) return;
     setIsGenerating(true);
+    setErrorMessage(null);
     try {
       const config: AIConfig = {
-        apiKey: aiApiKey || undefined,
         systemPrompt: aiInstructions || undefined
       };
       const result = await generateDialogue(topic, language, config);
@@ -87,31 +86,16 @@ export default function App() {
       setActiveTab('preview');
     } catch (error) {
       console.error(error);
-      alert("Errore durante la generazione. Verifica la tua API Key nelle impostazioni.");
+      const message = error instanceof Error ? error.message : "Errore durante la generazione del dialogo.";
+      setErrorMessage(message);
     } finally {
       setIsGenerating(false);
     }
   };
 
-  // Helpers
-  const getApiKeyStatus = () => {
-    if (aiApiKey) return { text: 'Configurata Manualmente', color: 'text-blue-400' };
-    if (import.meta.env.VITE_GEMINI_API_KEY) return { text: 'Rilevata da Netlify', color: 'text-emerald-400' };
-    if (typeof process !== 'undefined' && process.env.GEMINI_API_KEY) return { text: 'Rilevata da AI Studio', color: 'text-amber-400' };
-    return { text: 'Nessuna Chiave Rilevata', color: 'text-rose-400' };
-  };
-
   const saveSettings = () => {
-    const trimmedKey = aiApiKey.trim();
-    setAiApiKey(trimmedKey);
-    localStorage.setItem('AI_API_KEY', trimmedKey);
     localStorage.setItem('AI_INSTRUCTIONS', aiInstructions);
     setShowSettings(false);
-  };
-
-  const clearManualApiKey = () => {
-    setAiApiKey('');
-    localStorage.removeItem('AI_API_KEY');
   };
 
   const speak = (text: string) => {
@@ -574,6 +558,18 @@ export default function App() {
                     <span className="hidden sm:inline">Genera</span>
                   </button>
                 </div>
+                {errorMessage && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+                    <span>{errorMessage}</span>
+                    <button
+                      onClick={() => setErrorMessage(null)}
+                      className="text-rose-300 hover:text-white p-0.5"
+                      aria-label="Chiudi errore"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {entries.length === 0 ? (
@@ -633,7 +629,7 @@ export default function App() {
                         />
                       </div>
                       <input 
-                        value={entry.pronunciation}
+                        value={entry.pronunciation ?? ''}
                         onChange={(e) => updateEntry(entry.id, { pronunciation: e.target.value })}
                         className="bg-transparent border-none p-0 text-[10px] font-mono text-blue-500 italic focus:ring-0"
                         placeholder="Pronuncia fonetica..."
@@ -838,7 +834,7 @@ export default function App() {
                   </div>
                   <div>
                     <h2 className="text-sm font-bold text-white">Configurazione AI</h2>
-                    <p className="text-[10px] text-text-dim uppercase tracking-wider">Netlify & Gemini Setup</p>
+                    <p className="text-[10px] text-text-dim uppercase tracking-wider">Personalizzazione Dialoghi</p>
                   </div>
                 </div>
                 <button 
@@ -850,41 +846,6 @@ export default function App() {
               </div>
 
               <div className="p-6 space-y-6">
-                <div className="flex items-center justify-between px-4 py-2 bg-slate-900/50 rounded-lg border border-border/50">
-                  <span className="text-[10px] font-bold uppercase text-text-dim">Stato Connessione</span>
-                  <div className="flex items-center gap-2">
-                    <div className={cn("w-1.5 h-1.5 rounded-full", getApiKeyStatus().color.replace('text', 'bg'))} />
-                    <span className={cn("text-[10px] font-bold uppercase", getApiKeyStatus().color)}>{getApiKeyStatus().text}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-bold uppercase tracking-widest text-text-dim">Gemini API Key</label>
-                    {aiApiKey && (
-                      <button 
-                        onClick={clearManualApiKey}
-                        className="text-[9px] font-bold text-rose-400 hover:text-rose-300 transition-colors uppercase tracking-widest"
-                      >
-                        Pulisci Manuale
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <input 
-                      type="password"
-                      value={aiApiKey}
-                      onChange={(e) => setAiApiKey(e.target.value)}
-                      placeholder="Lascia vuoto per usare il default (AI Studio)..."
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-2.5 text-xs text-white focus:ring-1 focus:ring-blue-500 outline-none transition-all"
-                    />
-                    <div className="absolute right-3 top-2.5 text-blue-500/50">
-                      <ShieldCheck size={14} />
-                    </div>
-                  </div>
-                  <p className="text-[9px] text-text-dim italic">Puoi anche impostare la variabile <b>VITE_GEMINI_API_KEY</b> su Netlify per non doverla inserire qui ogni volta.</p>
-                </div>
-
                 <div className="space-y-2">
                   <label className="text-[10px] font-bold uppercase tracking-widest text-text-dim">Istruzioni di Sistema (System Prompt)</label>
                   <textarea 
