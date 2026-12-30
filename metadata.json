@@ -1,8 +1,1 @@
-{
-  "name": "Polyglot Dialogues",
-  "description": "Create, visualize, and export bilingual dialogues in Chinese, Korean, Japanese, Russian, and Turkish. Supports Chat, Comic, and Vocabulary layout modes.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
+{"description":"Manual editor to create, visualize, quiz, and export bilingual dialogues in Chinese, Korean, Japanese, Russian, and Turkish.","majorCapabilities":[],"name":"Polyglot Dialogues","requestFramePermissions":[]}
